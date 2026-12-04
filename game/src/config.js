@@ -1,125 +1,131 @@
-// Starlume — Chart the Ember Reach: tuning, world layout and fiction.
-// Every number the game balances on lives here, so a single read shows the
-// whole design: seven worlds, one home station, two fuel depots, a drifting
-// asteroid belt, five lost probes, and an eight-minute expedition clock.
-export const CONFIG = {
-  canvasWidth: 1280,
-  canvasHeight: 720,
-  worldWidth: 3600,
-  worldHeight: 2400,
-  missionSeconds: 480, // 8:00 on the expedition clock
-  shipRadius: 14,
-  thrustAccel: 150, // world units per second squared
-  maxSpeed: 270,
-  drag: 0.10, // gentle space drag so the ship settles
-  turnRate: 3.4, // radians per second
-  fuelMax: 100,
-  thrustBurn: 3.2, // fuel per second of thrust
-  scanCost: 2,
-  scanRange: 150, // must be this close to a world's centre to scan
-  scanSeconds: 2.5,
-  collisionCost: 3,
-  stationDockRange: 110,
-  stationDockSpeed: 45,
-  stationRefuelRate: 25, // fuel per second while docked
-  depotRange: 90,
-  depotFuel: 50, // fuel per depot charge
-  depotCharges: 2,
-  probeRadius: 16,
-  probeLumen: 15,
-  halcyonGravityRange: 520,
-  halcyonGravityPull: 26,
-  asteroidCount: 64,
-  beltCentre: { x: 1800, y: 1200 },
-  beltInner: 640,
-  beltOuter: 940,
-  stars: 3, // win stars: lumen >= 300 / 200 / else
+// Starlume — Chart the Ember Reach
+// config.js — every number that defines the Reach: the map, the seven
+// worlds, the home station, depots, lost probes, the asteroid belt, and
+// the tuning of the ship, the scan, the clock and the solar flares.
+// Nothing here is read from the network; it is all local data.
+
+export const MAP_W = 3600;
+export const MAP_H = 2400;
+export const VIEW_W = 1280;
+export const VIEW_H = 720;
+
+// An expedition lasts eight minutes of game time.
+export const GAME_SECONDS = 480;
+
+// Ship handling: acceleration, steering, drag and the soft speed cap.
+export const SHIP = {
+  accel: 250,
+  turnRate: 2.9,
+  brakeDamp: 2.4,
+  drag: 0.12,
+  maxSpeed: 440,
+  radius: 13,
+  thrustFuelPerSec: 1.1,
+  startFuel: 100,
 };
 
-// The seven worlds of the Ember Reach. Each has one site worth reaching, a
-// discovery line for the log, and a lumen value for charting it. Names, art
-// and stories are original to this game.
+// Scanning: range beyond a world's edge, channel time, fuel cost.
+export const SCAN = {
+  rangeExtra: 150,
+  seconds: 2.0,
+  fuelCost: 2,
+};
+
+// The seven worlds of the Ember Reach. Lumen rewards rise the further
+// a world sits from home, so the full chart is worth 385 Lumen.
 export const WORLDS = [
   {
-    id: 'virelle', name: 'Virelle', kind: 'ocean',
-    x: 900, y: 640, radius: 62,
-    colors: { sea: '#1d7f8c', land: '#3fb98a', glow: '#7fe7d2' },
-    site: 'the Glass Reefs',
-    discovery: 'Glass Reefs of Virelle — reefs that sing when the tide turns. +40 Lumen.',
-    lumen: 40,
+    id: 'virelle', name: 'Virelle', site: 'Glass Reefs',
+    x: 580, y: 1480, radius: 96,
+    color: '#2fae8f', glow: '47, 174, 143', lumen: 40,
+    blurb: 'the reefs hum when the tide turns',
   },
   {
-    id: 'kestrel', name: 'Kestrel', kind: 'desert',
-    x: 1520, y: 470, radius: 54,
-    colors: { sea: '#b3542e', land: '#e08a4c', glow: '#ffc27a' },
-    site: 'the Silent Obelisk',
-    discovery: 'Silent Obelisk of Kestrel — a black monolith, warm to the touch, older than the Reach. +45 Lumen.',
-    lumen: 45,
+    id: 'kestrel', name: 'Kestrel', site: 'Silent Obelisk',
+    x: 1560, y: 520, radius: 108,
+    color: '#d96a3b', glow: '217, 106, 59', lumen: 45,
+    blurb: 'a black stone, warm to the touch',
   },
   {
-    id: 'threnody', name: 'Threnody', kind: 'storm',
-    x: 2120, y: 780, radius: 58,
-    colors: { sea: '#6a3fb0', land: '#a06ad8', glow: '#d9a7ff' },
-    site: 'the Choir Canyons',
-    discovery: 'Choir Canyons of Threnody — wind through the canyons hums in four-part harmony. +50 Lumen.',
-    lumen: 50,
+    id: 'threnody', name: 'Threnody', site: 'Choir Canyons',
+    x: 2180, y: 1020, radius: 86,
+    color: '#8f7bd8', glow: '143, 123, 216', lumen: 50,
+    blurb: 'the wind sings in four-part harmony',
   },
   {
-    id: 'brumal', name: 'Brumal', kind: 'ice',
-    x: 2820, y: 560, radius: 56,
-    colors: { sea: '#bfe6f2', land: '#e8f6fb', glow: '#9fd8ff' },
-    site: 'the Mirror Sea',
-    discovery: 'Mirror Sea of Brumal — a frozen ocean so still it reflects stars that are not there yet. +55 Lumen.',
-    lumen: 55,
+    id: 'brumal', name: 'Brumal', site: 'Mirror Sea',
+    x: 2680, y: 1680, radius: 100,
+    color: '#bfe3ea', glow: '191, 227, 234', lumen: 55,
+    blurb: 'a frozen ocean still reflecting stars that are gone',
   },
   {
-    id: 'ember', name: 'Ember', kind: 'lava',
-    x: 3230, y: 1420, radius: 60,
-    colors: { sea: '#8c1d12', land: '#e0562e', glow: '#ffb347' },
-    site: 'the Furnace Mouth',
-    discovery: 'Furnace Mouth of Ember — a volcano that breathes out light instead of ash. +60 Lumen.',
-    lumen: 60,
+    id: 'ember', name: 'Ember', site: 'Furnace Mouth',
+    x: 3080, y: 700, radius: 92,
+    color: '#e04a2f', glow: '224, 74, 47', lumen: 60,
+    blurb: 'a volcano that breathes light instead of ash',
   },
   {
-    id: 'halcyon', name: 'Halcyon', kind: 'ringed',
-    x: 2380, y: 1840, radius: 92,
-    colors: { sea: '#c98f3d', land: '#e8c07a', glow: '#ffe9a8' },
-    site: 'the Halo Rings',
-    discovery: 'Halo Rings of Halcyon — ice in the rings spells out a star chart in a dead language. +70 Lumen.',
-    lumen: 70,
+    id: 'halcyon', name: 'Halcyon', site: 'Halo Rings',
+    x: 2380, y: 1980, radius: 128,
+    color: '#e8b64c', glow: '232, 182, 76', lumen: 65,
+    blurb: 'the rings are singing, and they know our names',
+    rings: true,
   },
   {
-    id: 'nadir', name: 'Nadir', kind: 'rogue',
-    x: 880, y: 1920, radius: 48,
-    colors: { sea: '#2a2f45', land: '#4d5578', glow: '#8f9bd8' },
-    site: 'the Quiet Beacon',
-    discovery: 'Quiet Beacon of Nadir — a lighthouse that has been flashing the same three notes for a thousand years. +65 Lumen.',
-    lumen: 65,
+    id: 'nadir', name: 'Nadir', site: 'Deep Well',
+    x: 3220, y: 1300, radius: 80,
+    color: '#5a4a8a', glow: '90, 74, 138', lumen: 70,
+    blurb: 'the darkest water in the Reach, and it glows',
   },
 ];
 
-export const STATION = {
-  name: 'Solace Station', x: 400, y: 1200, radius: 46,
+// Home: where the expedition launches from and where the charts must
+// be brought back to.
+export const HOME = {
+  name: 'Solace Station', x: 350, y: 2030, radius: 46, dockRadius: 78,
 };
 
+// Fuel depots: drift inside the ring and the tanks refill.
 export const DEPOTS = [
-  { id: 'depot-a', name: 'Depot Anselm', x: 1620, y: 1620 },
-  { id: 'depot-b', name: 'Depot Brine', x: 3050, y: 1020 },
+  { id: 'depot-a', name: 'Fuel Depot', x: 1050, y: 1950, radius: 95 },
+  { id: 'depot-b', name: 'Fuel Depot', x: 2900, y: 1150, radius: 95 },
 ];
 
-// Five lost survey probes, drifting between the worlds. Flying through one
-// recovers its black box: +15 Lumen and a log line each.
+// Five lost survey probes. Each one recovered banks 15 Lumen and
+// leaves a line in the ship's log.
 export const PROBES = [
-  { id: 'probe-1', x: 1250, y: 1050, note: 'Recovered probe K-1: its last photo is a sunrise over Virelle. +15 Lumen.' },
-  { id: 'probe-2', x: 1900, y: 1250, note: 'Recovered probe K-2: its log ends mid-sentence — "...the rings are singing". +15 Lumen.' },
-  { id: 'probe-3', x: 2650, y: 1150, note: 'Recovered probe K-3: star charts, hand-annotated, signed "M." +15 Lumen.' },
-  { id: 'probe-4', x: 1450, y: 1850, note: 'Recovered probe K-4: a pressed flower from a world with no flowers. +15 Lumen.' },
-  { id: 'probe-5', x: 2950, y: 1650, note: 'Recovered probe K-5: a lullaby recorded in a language nobody speaks. +15 Lumen.' },
+  { id: 'K-1', x: 900, y: 1200, note: 'its last photo is a sunrise over Virelle.' },
+  { id: 'K-2', x: 1900, y: 700, note: "its log ends mid-sentence — '...the rings are singing'." },
+  { id: 'K-3', x: 2500, y: 1400, note: 'its beacon still blinks, patient as a lighthouse.' },
+  { id: 'K-4', x: 1500, y: 1800, note: 'its hull is scorched, its data intact.' },
+  { id: 'K-5', x: 3050, y: 1750, note: 'it was listening to the Deep Well. It heard something back.' },
 ];
+export const PROBE_LUMEN = 15;
+export const PROBE_RADIUS = 65;
 
-export const CONTROLS_TEXT = [
-  'W / Up — thrust      A D / Left Right — steer',
-  'Click a world — fly there (autopilot)      E — scan a world in range',
-  'S / Down — brake      M — sound      P — pause',
-  'Chart all 7 worlds, then dock home at Solace Station before the clock runs out.',
+// The asteroid belt: a diagonal band of rock the route has to cross.
+// Positions are generated from the seeded RNG in state.js.
+export const BELT = {
+  x0: 1300, y0: 1150, x1: 2750, y1: 1780,
+  count: 46, minRadius: 14, maxRadius: 34,
+};
+export const ASTEROID_STRIKE_FUEL = 3;
+export const ASTEROID_IMMUNITY_SEC = 1.2;
+
+// Solar flares arrive on a fixed schedule and push the ship around.
+export const FLARES = [
+  { at: 90, duration: 12 },
+  { at: 210, duration: 12 },
+  { at: 330, duration: 12 },
 ];
+export const FLARE_WARNING_SEC = 5;
+
+// Running out of fuel strands the ship unless a depot is in reach.
+export const STRANDED_GRACE_SEC = 4;
+
+// Stars: three stars need a full chart (385 Lumen) or near it.
+export function starsForLumen(lumen) {
+  if (lumen >= 350) return 3;
+  if (lumen >= 250) return 2;
+  return 1;
+}

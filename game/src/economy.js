@@ -1,50 +1,60 @@
-// Starlume — the expedition clock and the end-of-expedition summary: the
-// resource figures the results screen reports.
-import { winStars } from './state.js';
+// economy.js — the expedition's numbers: Lumen banked per chart and per
+// probe, fuel spent on thrust and scans, the clock, and the star rating
+// a finished expedition earns. Every figure the HUD shows comes from
+// here, so the win route always adds up the same way.
 
-export function stepClock(state, dt) {
-  if (state.phase !== 'play' || state.paused) return;
-  state.timeLeft = Math.max(0, state.timeLeft - dt);
-  state.elapsed += dt;
+import {
+  SCAN, PROBE_LUMEN, ASTEROID_STRIKE_FUEL,
+  GAME_SECONDS, starsForLumen,
+} from './config.js';
+import { addLog } from './state.js';
+
+// Bank a world's Lumen when its scan completes, and pay the scan's
+// fuel cost.
+export function bankScan(state, world) {
+  state.lumen += world.lumen;
+  state.fuel = Math.max(0, state.fuel - SCAN.fuelCost);
 }
 
-export function formatClock(seconds) {
-  const total = Math.max(0, Math.ceil(seconds));
-  const m = Math.floor(total / 60);
-  const s = total % 60;
-  return `${m}:${String(s).padStart(2, '0')}`;
+// Bank a recovered probe's Lumen.
+export function bankProbe(state, probe) {
+  state.lumen += PROBE_LUMEN;
+  state.probesFound += 1;
+  addLog(state, `Recovered probe ${probe.id}: ${probe.note} +${PROBE_LUMEN} Lumen.`);
 }
 
-export function resultsSummary(state) {
-  const distanceKm = Math.round(state.stats.distance / 10);
-  const base = {
-    lumen: state.lumen,
-    charted: state.charted,
-    probes: state.probesFound,
-    distanceKm,
-    collisions: state.stats.collisions,
-    timeLeft: formatClock(state.timeLeft),
-  };
-  if (state.result === 'won') {
-    return {
-      ...base,
-      title: 'THE CHARTS ARE HOME',
-      stars: winStars(state),
-      line: `All 7 worlds charted and the expedition home safe — ${state.lumen} Lumen banked for the Reach.`,
-    };
-  }
-  if (state.result === 'stranded') {
-    return {
-      ...base,
-      title: 'ADRIFT IN THE REACH',
-      stars: 0,
-      line: `Fuel ran dry with ${state.charted} of 7 worlds charted. The Reach keeps its secrets — this time.`,
-    };
-  }
-  return {
-    ...base,
-    title: 'THE CLOCK RAN OUT',
-    stars: 0,
-    line: `The expedition window closed with ${state.charted} of 7 worlds charted and ${state.lumen} Lumen aboard.`,
-  };
+// Fuel burned while the main engine is lit.
+export function burnThrustFuel(state, dt, ratePerSec) {
+  state.fuel = Math.max(0, state.fuel - ratePerSec * dt);
+}
+
+// An asteroid strike costs fuel and is logged in the ship's own words.
+export function applyStrike(state) {
+  state.fuel = Math.max(0, state.fuel - ASTEROID_STRIKE_FUEL);
+  state.strikes += 1;
+  addLog(state, 'Asteroid strike! Hull holds, but the impact cost 3 fuel.');
+}
+
+// Refuel while the ship sits inside a depot's ring.
+export function refuelTick(state, dt) {
+  if (state.fuel >= 100) return;
+  state.fuel = Math.min(100, state.fuel + 28 * dt);
+}
+
+// Seconds left on the expedition clock.
+export function clockLeft(state) {
+  return Math.max(0, GAME_SECONDS - state.elapsed);
+}
+
+// "8:00", "5:42", "0:37" — the clock as the HUD prints it.
+export function fmtClock(seconds) {
+  const s = Math.max(0, Math.ceil(seconds));
+  const m = Math.floor(s / 60);
+  const rest = s % 60;
+  return `${m}:${String(rest).padStart(2, '0')}`;
+}
+
+// Stars for a finished expedition, from its banked Lumen.
+export function starsFor(state) {
+  return starsForLumen(state.lumen);
 }

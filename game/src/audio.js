@@ -1,98 +1,76 @@
-// Starlume — synthesised sound: every effect is an oscillator, no audio
-// files, no network. Created lazily on the first user gesture so browsers
-// allow it.
-let ctx = null;
-let master = null;
-let thrustNodes = null;
+// audio.js — procedural sound, no audio files. A tiny WebAudio synth
+// plays a chime when a scan lands, a soft arpeggio for a discovery, a
+// low thud for an asteroid strike, and a short fanfare for the win.
+// Everything is guarded: with no audio device the game stays silent
+// instead of throwing.
 
-function ensure() {
-  if (ctx) return true;
-  try {
-    const AudioContext = window.AudioContext || window.webkitAudioContext;
-    ctx = new AudioContext();
-    master = ctx.createGain();
-    master.gain.value = 0.22;
-    master.connect(ctx.destination);
-    return true;
-  } catch {
-    return false;
+export function createAudio() {
+  let ctx = null;
+  let muted = false;
+
+  function ensure() {
+    if (ctx) return ctx;
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      ctx = new AC();
+    } catch (err) {
+      ctx = null;
+    }
+    return ctx;
   }
-}
 
-function tone(freq, dur, type = 'sine', vol = 0.5, slideTo = null, delay = 0) {
-  if (!ensure() || !ctx) return;
-  const t0 = ctx.currentTime + delay;
-  const osc = ctx.createOscillator();
-  const gain = ctx.createGain();
-  osc.type = type;
-  osc.frequency.setValueAtTime(freq, t0);
-  if (slideTo !== null) osc.frequency.exponentialRampToValueAtTime(slideTo, t0 + dur);
-  gain.gain.setValueAtTime(0, t0);
-  gain.gain.linearRampToValueAtTime(vol, t0 + 0.015);
-  gain.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
-  osc.connect(gain);
-  gain.connect(master);
-  osc.start(t0);
-  osc.stop(t0 + dur + 0.05);
-}
+  // One note: an oscillator with a quick fade so nothing clicks.
+  function note(freq, dur, type, gain, when = 0) {
+    const ac = ensure();
+    if (!ac || muted) return;
+    try {
+      const osc = ac.createOscillator();
+      const amp = ac.createGain();
+      osc.type = type;
+      osc.frequency.value = freq;
+      const t0 = ac.currentTime + when;
+      amp.gain.setValueAtTime(0.0001, t0);
+      amp.gain.exponentialRampToValueAtTime(gain, t0 + 0.02);
+      amp.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+      osc.connect(amp);
+      amp.connect(ac.destination);
+      osc.start(t0);
+      osc.stop(t0 + dur + 0.05);
+    } catch (err) {
+      // Silence is always an acceptable fallback.
+    }
+  }
 
-export const audio = {
-  unlock() {
-    ensure();
-    if (ctx && ctx.state === 'suspended') void ctx.resume();
-  },
-  click() {
-    tone(660, 0.07, 'triangle', 0.35);
-  },
-  scanStart() {
-    tone(520, 0.35, 'sine', 0.3, 880);
-  },
-  // A little discovery arpeggio that lands when a world is charted.
-  discovery() {
-    tone(523, 0.22, 'sine', 0.45);
-    tone(659, 0.22, 'sine', 0.45, null, 0.1);
-    tone(784, 0.3, 'sine', 0.5, null, 0.2);
-    tone(1047, 0.42, 'sine', 0.4, null, 0.32);
-  },
-  probe() {
-    tone(880, 0.12, 'triangle', 0.4);
-    tone(1175, 0.2, 'triangle', 0.35, null, 0.09);
-  },
-  bump() {
-    tone(140, 0.18, 'sawtooth', 0.5, 60);
-  },
-  refuel() {
-    tone(392, 0.14, 'sine', 0.35);
-    tone(523, 0.14, 'sine', 0.35, null, 0.1);
-  },
-  flare() {
-    tone(220, 0.6, 'sawtooth', 0.25, 440);
-  },
-  win() {
-    [523, 659, 784, 1047, 1319].forEach((f, i) => tone(f, 0.4, 'sine', 0.4, null, i * 0.13));
-  },
-  lose() {
-    tone(330, 0.5, 'sine', 0.4, 165);
-    tone(220, 0.7, 'sine', 0.35, 110, 0.4);
-  },
-  thrustStart() {
-    if (!ensure() || !ctx || thrustNodes) return;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'sawtooth';
-    osc.frequency.value = 52;
-    gain.gain.value = 0.0;
-    gain.gain.linearRampToValueAtTime(0.12, ctx.currentTime + 0.1);
-    osc.connect(gain);
-    gain.connect(master);
-    osc.start();
-    thrustNodes = { osc, gain };
-  },
-  thrustStop() {
-    if (!ctx || !thrustNodes) return;
-    const { osc, gain } = thrustNodes;
-    thrustNodes = null;
-    gain.gain.linearRampToValueAtTime(0, ctx.currentTime + 0.12);
-    osc.stop(ctx.currentTime + 0.15);
-  },
-};
+  return {
+    setMuted(v) { muted = v; },
+    get muted() { return muted; },
+    unlock() { ensure(); },
+    // A rising two-note blip while a scan channel runs.
+    scanTick() { note(880, 0.09, 'sine', 0.05); },
+    // A warm chime when a chart lands.
+    discovery() {
+      note(523.25, 0.35, 'sine', 0.09);
+      note(659.25, 0.35, 'sine', 0.09, 0.09);
+      note(783.99, 0.5, 'sine', 0.1, 0.18);
+    },
+    // A low thud for an asteroid strike.
+    strike() {
+      note(110, 0.22, 'triangle', 0.16);
+      note(82, 0.3, 'sine', 0.12, 0.02);
+    },
+    // A soft blip for a recovered probe.
+    probe() { note(1046.5, 0.18, 'sine', 0.07); },
+    // A short fanfare for bringing the charts home.
+    winFanfare() {
+      [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => {
+        note(f, 0.55, 'triangle', 0.09, i * 0.13);
+      });
+    },
+    // A low falling pair for a lost expedition.
+    loseTone() {
+      note(330, 0.5, 'sine', 0.09);
+      note(220, 0.8, 'sine', 0.09, 0.3);
+    },
+  };
+}

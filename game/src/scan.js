@@ -1,138 +1,80 @@
-// Starlume — scanning and discovery: hold a scan near a world to chart it,
-// fly through lost probes to recover them, and the solar flares that keep
-// the route honest.
-import { CONFIG, STATION } from './config.js';
-import { addLog, showBanner, chartedCount, allCharted } from './state.js';
+// scan.js — charting a world. Stand close, hold the channel, and the
+// world joins the charts: its Lumen banks, its discovery is logged, and
+// a ring blooms out from it. Drift out of range and the channel fades.
 
-function distance(ax, ay, bx, by) {
-  return Math.hypot(bx - ax, by - ay);
-}
+import { SCAN } from './config.js';
+import { dist } from './physics.js';
+import { addLog, showBanner, chartedCount } from './state.js';
+import { bankScan } from './economy.js';
 
-// Begin a scan on the nearest chartable world in range. Returns a message
-// for the log when nothing can be scanned.
-export function tryStartScan(state) {
-  if (state.phase !== 'play' || state.paused || state.scan) return;
+// The nearest world close enough to scan, preferring uncharted ones.
+export function nearestScannable(state) {
   const ship = state.ship;
   let best = null;
   let bestD = Infinity;
-  for (const world of state.worlds) {
-    if (world.charted) continue;
-    const d = distance(ship.x, ship.y, world.x, world.y);
-    if (d < CONFIG.scanRange && d < bestD) {
-      best = world;
+  for (const w of state.worlds) {
+    const d = dist(ship.x, ship.y, w.x, w.y) - w.radius;
+    if (d <= SCAN.rangeExtra && d < bestD) {
+      best = w;
       bestD = d;
     }
   }
-  if (!best) {
-    addLog(state, 'No uncharted world in scan range — fly closer to a planet.');
-    return;
-  }
-  state.scan = { worldId: best.id, progress: 0 };
-  addLog(state, `Scanning ${best.name} — hold position…`);
+  return best;
 }
 
-export function stepScan(state, dt) {
-  if (!state.scan) return;
-  const world = state.worlds.find((w) => w.id === state.scan.worldId);
+// Begin a scan channel if a world is in range. Returns a short status
+// string the loop can show in the log when nothing is in range.
+export function beginScan(state) {
+  if (state.phase !== 'play' || state.scan) return;
+  const world = nearestScannable(state);
   if (!world) {
-    state.scan = null;
+    addLog(state, 'No world in scan range — fly closer to chart it.');
     return;
   }
-  const d = distance(state.ship.x, state.ship.y, world.x, world.y);
-  if (d > CONFIG.scanRange + 30) {
-    // Drifted out of range: the scan aborts, progress kept for a retry.
-    world.scanned = state.scan.progress;
-    state.scan = null;
-    addLog(state, `Scan of ${world.name} interrupted — drifted out of range.`);
+  if (world.charted) {
+    addLog(state, `${world.name} is already on the charts.`);
     return;
   }
-  state.scan.progress += dt / CONFIG.scanSeconds;
+  state.scan = { world, progress: 0 };
+}
+
+// Advance the running channel. Completing it charts the world.
+export function updateScan(state, dt, sfx) {
+  if (!state.scan) return;
+  const { world } = state.scan;
+  const d = dist(state.ship.x, state.ship.y, world.x, world.y) - world.radius;
+  if (d > SCAN.rangeExtra) {
+    // Drifted out of range: the channel fades instead of snapping off.
+    state.scan.progress -= (dt / SCAN.seconds) * 2;
+    if (state.scan.progress <= 0) {
+      state.scan = null;
+      addLog(state, `Scan of ${world.name} lost — hold position to chart it.`);
+    }
+    return;
+  }
+  state.scan.progress += dt / SCAN.seconds;
   if (state.scan.progress >= 1) {
-    world.charted = true;
-    world.scanned = 1;
-    state.scan = null;
-    state.lumen += world.lumen;
-    state.fuel = Math.max(0, state.fuel - CONFIG.scanCost);
-    state.stats.scans += 1;
-    state.charted = chartedCount(state);
-    addLog(state, world.discovery);
-    showBanner(state, `${world.name} charted — ${world.site} found!`);
-    if (allCharted(state)) {
-      showBanner(state, 'All 7 worlds charted! Dock at Solace Station to bring the charts home.', 4.5);
-      addLog(state, 'Every world is charted. Bring the charts home to Solace Station!');
-    }
+    completeScan(state, world, sfx);
   }
 }
 
-// Probes are collected by flying through them.
-export function stepProbes(state) {
-  for (const probe of state.probes) {
-    if (probe.found) continue;
-    if (distance(state.ship.x, state.ship.y, probe.x, probe.y) < CONFIG.probeRadius + CONFIG.shipRadius) {
-      probe.found = true;
-      state.probesFound += 1;
-      state.lumen += CONFIG.probeLumen;
-      addLog(state, probe.note);
-      showBanner(state, 'Survey probe recovered! +15 Lumen.');
-    }
-  }
+// The moment a chart lands: bank the Lumen, log the discovery, bloom
+// the ring, and announce it.
+function completeScan(state, world, sfx) {
+  state.scan = null;
+  world.charted = true;
+  state.chartedCount = chartedCount(state);
+  bankScan(state, world);
+  addLog(
+    state,
+    `${world.site} of ${world.name} — ${world.blurb}. +${world.lumen} Lumen.`,
+  );
+  showBanner(state, `${world.name} charted — the ${world.site} found!`);
+  state.scanRing = { world, t: 0 };
+  if (sfx) sfx.discovery();
 }
 
-// Fuel depots: drift close and a charge tops the tanks up.
-export function stepDepots(state) {
-  for (const depot of state.depots) {
-    if (depot.charges <= 0) continue;
-    if (distance(state.ship.x, state.ship.y, depot.x, depot.y) < CONFIG.depotRange) {
-      depot.charges -= 1;
-      state.fuel = Math.min(CONFIG.fuelMax, state.fuel + CONFIG.depotFuel);
-      addLog(state, `${depot.name}: topped up ${CONFIG.depotFuel} fuel (${depot.charges} charge${depot.charges === 1 ? '' : 's'} left).`);
-      showBanner(state, `${depot.name} — fuel +${CONFIG.depotFuel}`);
-    }
-  }
-}
-
-// Solar flares arrive on a timer: a warning, then a gust that shoves the
-// ship and a small fuel drain from the shielding.
-export function stepFlares(state, dt) {
-  if (state.phase !== 'play' || state.paused) return;
-  if (!state.flare && state.elapsed >= state.nextFlareAt) {
-    state.flare = { text: 'SOLAR FLARE — brace for the gust!', until: state.elapsed + 4 };
-    state.nextFlareAt = state.elapsed + 150 + Math.random() * 60;
-  }
-  if (state.flare) {
-    const ship = state.ship;
-    const gust = 60 * dt;
-    ship.vx += Math.cos(state.elapsed * 1.7) * gust;
-    ship.vy += Math.sin(state.elapsed * 1.7) * gust;
-    if (state.elapsed >= state.flare.until) {
-      state.flare = null;
-      state.fuel = Math.max(0, state.fuel - 2);
-      addLog(state, 'Solar flare passed. Shielding held; 2 fuel spent on the surge.');
-    }
-  }
-}
-
-// Win and lose checks, run every tick while playing.
-export function stepEndConditions(state) {
-  if (state.phase !== 'play') return;
-  const ship = state.ship;
-  const home = distance(ship.x, ship.y, STATION.x, STATION.y);
-  const speed = Math.hypot(ship.vx, ship.vy);
-  if (allCharted(state) && home < CONFIG.stationDockRange && speed < CONFIG.stationDockSpeed) {
-    state.phase = 'results';
-    state.result = 'won';
-    addLog(state, 'Docked at Solace Station. The charts are home.');
-    return;
-  }
-  if (state.fuel <= 0 && home > CONFIG.stationDockRange && Math.hypot(ship.vx, ship.vy) < 5) {
-    state.phase = 'results';
-    state.result = 'stranded';
-    addLog(state, 'Out of fuel, adrift in the Reach. The expedition ends here.');
-    return;
-  }
-  if (state.timeLeft <= 0) {
-    state.phase = 'results';
-    state.result = 'time';
-    addLog(state, 'The expedition clock ran out.');
-  }
+// Fraction 0..1 of the running channel, for the progress arc.
+export function scanFraction(state) {
+  return state.scan ? Math.min(1, Math.max(0, state.scan.progress)) : 0;
 }

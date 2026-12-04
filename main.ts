@@ -1,43 +1,46 @@
-// Starlume — the hand-in program (Node 22, standard library only).
-// The game is plain static files under game/ (game/index.html and its ES
-// modules, no library, no network request) and 3-4 screenshots under
-// screenshots/. This program copies both into /output and writes
-// /output/dossier.json with the vendored make.fun library, exactly as the
-// kit's starter does.
+// Starlume — Chart the Ember Reach: the make.fun hand-in program.
 //
-// Run locally to check the hand-in before submitting:
-//   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
+// It copies game/ and screenshots/ from this repository into the output
+// directory and writes /output/dossier.json with the kit's buildDossier,
+// exactly as the kit's library writes it. Run it twice and the bytes
+// are identical: the game is deterministic, so the dossier is too.
+//
+//   MAKEFUN_OUTPUT_DIR=out node main.ts
+//
+// Outside the grader, MAKEFUN_OUTPUT_DIR stands in for /output.
 
-import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { buildDossier } from './vendor/makefun-game.ts';
+import {
+  cpSync, existsSync, mkdirSync, rmSync, writeFileSync,
+} from 'node:fs';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildDossier, DossierError } from './vendor/makefun-game.ts';
 
-const here = fileURLToPath(new URL('.', import.meta.url));
-const out = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
+const repoRoot = resolve(fileURLToPath(new URL('.', import.meta.url)));
+const outDir = resolve(process.env.MAKEFUN_OUTPUT_DIR ?? '/output');
 
-mkdirSync(out, { recursive: true });
-cpSync(join(here, 'game'), join(out, 'game'), { recursive: true });
-mkdirSync(join(out, 'screenshots'), { recursive: true });
-if (existsSync(join(here, 'screenshots'))) {
-  cpSync(join(here, 'screenshots'), join(out, 'screenshots'), { recursive: true });
-}
+// Start from a clean output directory so a stale file can never leak
+// into a later run.
+rmSync(outDir, { recursive: true, force: true });
+mkdirSync(join(outDir, 'game'), { recursive: true });
+mkdirSync(join(outDir, 'screenshots'), { recursive: true });
 
-// The scorer's own caps: game/ at most 993 entries and 48 MiB, index.html at
-// most 1 MiB, screenshots at most 4 files of 256 KiB, dossier text 160 KiB.
-const caps = {
+const gameDir = join(repoRoot, 'game');
+const shotsDir = join(repoRoot, 'screenshots');
+if (!existsSync(gameDir)) throw new Error('game/ is missing from the repository');
+if (!existsSync(shotsDir)) throw new Error('screenshots/ is missing from the repository');
+
+cpSync(gameDir, join(outDir, 'game'), { recursive: true });
+cpSync(shotsDir, join(outDir, 'screenshots'), { recursive: true });
+
+// The caps are the competition's own: 160 KiB of dossier text, at most
+// 4 screenshots of 256 KiB each, game/ within its file and size caps.
+const dossier = buildDossier(outDir, {
   text_max_bytes: 163840,
   screenshots: { max: 4, max_bytes: 262144 },
   game_max_files: 993,
-  game_max_bytes: 50331648,
+  game_max_bytes: 48 * 1024 * 1024,
   game_path_max_bytes: 1000,
-};
-
-try {
-  writeFileSync(join(out, 'dossier.json'), buildDossier(out, caps));
-  console.log('dossier.json written to ' + out);
-} catch (err) {
-  if (!(err instanceof DossierError)) throw err;
-  console.error('main.ts: no dossier.json written: ' + err.message);
-  process.exitCode = 1;
-}
+});
+writeFileSync(join(outDir, 'dossier.json'), dossier);
+console.log(`wrote ${join(outDir, 'dossier.json')} (${dossier.length} bytes)`);

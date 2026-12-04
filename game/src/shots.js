@@ -1,115 +1,149 @@
-// Starlume — screenshot staging: deterministic scenes for the 4 shots.
-// Each scene is a real game state (not a mock): the same code draws it and
-// the same rules apply, so the screenshots are honest renders of the game.
-import { newGame, addLog, showBanner } from './state.js';
-import { chartedCount } from './state.js';
+// shots.js — deterministic screenshot scenes. `?shot=cover|scan|action|
+// victory` in the page URL freezes the simulation and stages one exact
+// moment of the game, so a screenshot is the same render every time it
+// is taken. The scenes are real game states, not mock drawings: the
+// same state object the loop plays with, posed and frozen.
 
-function chartWorld(state, id, logLine) {
-  const world = state.worlds.find((w) => w.id === id);
-  world.charted = true;
-  world.scanned = 1;
-  state.lumen += world.lumen;
-  state.charted = chartedCount(state);
-  if (logLine) addLog(state, logLine);
+import { HOME } from './config.js';
+import { addLog, showBanner } from './state.js';
+
+export const SHOT_MODES = ['cover', 'scan', 'action', 'victory'];
+
+// Read the shot mode from the page URL, if one was asked for.
+export function shotFromUrl() {
+  try {
+    const mode = new URLSearchParams(window.location.search).get('shot');
+    return SHOT_MODES.includes(mode) ? mode : null;
+  } catch (err) {
+    return null;
+  }
 }
 
-export function setupShot(shot, seed) {
-  const state = newGame(seed);
-  state.elapsed = 42; // fixed clock so twinkles and blinks are stable
+function worldById(state, id) {
+  return state.worlds.find((w) => w.id === id);
+}
 
-  if (shot === 'start') {
-    // Title screen over the Reach, ship parked by Solace Station.
-    state.phase = 'title';
-    state.camera = { x: 1800, y: 1200 };
-    state.zoomedOut = true;
-    return state;
-  }
+function chart(state, id, logLine) {
+  const w = worldById(state, id);
+  w.charted = true;
+  state.lumen += w.lumen;
+  state.chartedCount += 1;
+  addLog(state, logLine);
+}
 
-  if (shot === 'play') {
-    // Mid-flight: three worlds charted, ship thrusting past Virelle toward
-    // Kestrel, log full of discoveries, fuel and clock mid-mission.
-    state.phase = 'play';
-    state.timeLeft = 342;
-    state.fuel = 71;
-    chartWorld(state, 'virelle', 'Glass Reefs of Virelle — reefs that sing when the tide turns. +40 Lumen.');
-    chartWorld(state, 'kestrel', 'Silent Obelisk of Kestrel — a black monolith, warm to the touch, older than the Reach. +45 Lumen.');
-    chartWorld(state, 'threnody', 'Choir Canyons of Threnody — wind through the canyons hums in four-part harmony. +50 Lumen.');
-    state.probes[0].found = true;
-    state.probesFound = 1;
-    state.lumen += 15;
+// Stage one scene. After this returns the state is frozen: the clock
+// does not tick and the ship does not move, so the render is stable.
+export function applyShot(state, mode) {
+  state.phase = 'play';
+  state.frozen = true;
+  state.shotMode = mode;
+  state.animTime = 6.4;
+  state.scan = null;
+  state.scanRing = null;
+  state.banner = null;
+
+  if (mode === 'cover') {
+    // Mid-flight between Virelle and Kestrel, three worlds charted,
+    // the log full, a waypoint set on Kestrel, and the camera pulled
+    // back so both haloed worlds and the starfield fill the frame.
+    chart(state, 'virelle', 'Glass Reefs of Virelle — the reefs hum when the tide turns. +40 Lumen.');
+    chart(state, 'kestrel', 'Silent Obelisk of Kestrel — a black stone, warm to the touch. +45 Lumen.');
+    chart(state, 'threnody', 'Choir Canyons of Threnody — the wind sings in four-part harmony. +50 Lumen.');
+    state.lumen = 150;
     addLog(state, 'Recovered probe K-1: its last photo is a sunrise over Virelle. +15 Lumen.');
-    state.ship = { x: 1180, y: 560, vx: 120, vy: -40, angle: 0.5, thrusting: true };
-    state.waypoint = { x: 1520, y: 470 };
-    // Camera sits so Kestrel and its label clear the ship's-log panel (x 932+).
-    state.camera = { x: 1340, y: 600 };
+    state.probesFound = 1;
+    state.probes[0].found = true;
+    state.fuel = 70;
+    state.clockLeft = 342;
+    state.elapsed = 138;
+    state.ship.x = 1060;
+    state.ship.y = 1000;
+    state.ship.vx = 60;
+    state.ship.vy = -20;
+    state.ship.angle = -0.5;
+    state.ship.autopilot = { x: 1560, y: 520 };
+    state.shotCamera = { x: -40, y: 400, scale: 0.55 };
     showBanner(state, 'Threnody charted — the Choir Canyons found!', 999);
-    return state;
-  }
-
-  if (shot === 'play2') {
-    // Deep space: scanning Halcyon, the ringed giant, with the belt behind
-    // and the clock pressing — the scan ring and the fuel bar tell the story.
-    state.phase = 'play';
-    state.timeLeft = 188;
-    state.fuel = 38;
-    chartWorld(state, 'virelle', 'Glass Reefs of Virelle — reefs that sing when the tide turns. +40 Lumen.');
-    chartWorld(state, 'kestrel', 'Silent Obelisk of Kestrel — a black monolith, warm to the touch, older than the Reach. +45 Lumen.');
-    chartWorld(state, 'threnody', 'Choir Canyons of Threnody — wind through the canyons hums in four-part harmony. +50 Lumen.');
-    chartWorld(state, 'brumal', 'Mirror Sea of Brumal — a frozen ocean so still it reflects stars that are not there yet. +55 Lumen.');
-    chartWorld(state, 'ember', 'Furnace Mouth of Ember — a volcano that breathes out light instead of ash. +60 Lumen.');
+  } else if (mode === 'scan') {
+    // A scan channel running on ringed Halcyon at 62%, a flare warning
+    // up, fuel low, five worlds already on the charts.
+    chart(state, 'virelle', 'Glass Reefs of Virelle — the reefs hum when the tide turns. +40 Lumen.');
+    chart(state, 'kestrel', 'Silent Obelisk of Kestrel — a black stone, warm to the touch. +45 Lumen.');
+    chart(state, 'threnody', 'Choir Canyons of Threnody — the wind sings in four-part harmony. +50 Lumen.');
+    chart(state, 'brumal', 'Mirror Sea of Brumal — a frozen ocean still reflecting stars that are gone. +55 Lumen.');
+    chart(state, 'ember', 'Furnace Mouth of Ember — a volcano that breathes light instead of ash. +60 Lumen.');
+    state.lumen = 280;
+    addLog(state, 'Recovered probe K-1: its last photo is a sunrise over Virelle. +15 Lumen.');
+    addLog(state, 'Recovered probe K-2: its log ends mid-sentence — \'...the rings are singing\'. +15 Lumen.');
+    state.probesFound = 2;
     state.probes[0].found = true;
     state.probes[1].found = true;
-    state.probesFound = 2;
-    state.lumen += 30;
-    addLog(state, 'Recovered probe K-2: its log ends mid-sentence — "...the rings are singing". +15 Lumen.');
-    state.ship = { x: 2290, y: 1760, vx: 12, vy: 8, angle: 0.9, thrusting: false };
-    state.scan = { worldId: 'halcyon', progress: 0.62 };
-    state.camera = { x: 2380, y: 1780 };
-    state.flare = { text: 'SOLAR FLARE — brace for the gust!', until: 999 };
-    return state;
-  }
-
-  if (shot === 'action') {
-    // Mid-game danger: thrusting through the asteroid belt (ring 640–940
-    // around 1800,1200 — the ship sits at radius ~671) while a solar flare
-    // shoves the skiff, waypoint set for Halcyon, three worlds charted.
-    state.phase = 'play';
-    state.timeLeft = 260;
-    state.fuel = 55;
-    chartWorld(state, 'virelle', 'Glass Reefs of Virelle — reefs that sing when the tide turns. +40 Lumen.');
-    chartWorld(state, 'kestrel', 'Silent Obelisk of Kestrel — a black monolith, warm to the touch, older than the Reach. +45 Lumen.');
-    chartWorld(state, 'threnody', 'Choir Canyons of Threnody — wind through the canyons hums in four-part harmony. +50 Lumen.');
-    state.probes[1].found = true;
+    state.fuel = 38;
+    state.clockLeft = 188;
+    state.elapsed = 292;
+    state.ship.x = 2210;
+    state.ship.y = 1840;
+    state.ship.vx = 0;
+    state.ship.vy = 0;
+    state.ship.angle = -2.2;
+    state.scan = { world: worldById(state, 'halcyon'), progress: 0.62 };
+    state.flare.active = true;
+    state.flare.warned = true;
+    state.shotCamera = { x: 1820, y: 1560, scale: 1 };
+  } else if (mode === 'action') {
+    // Thrusting through the asteroid belt with a flare blowing, a
+    // waypoint set, a strike already in the log, Halcyon rising at the
+    // bottom edge of the frame.
+    chart(state, 'virelle', 'Glass Reefs of Virelle — the reefs hum when the tide turns. +40 Lumen.');
+    chart(state, 'kestrel', 'Silent Obelisk of Kestrel — a black stone, warm to the touch. +45 Lumen.');
+    chart(state, 'threnody', 'Choir Canyons of Threnody — the wind sings in four-part harmony. +50 Lumen.');
+    state.lumen = 150;
+    addLog(state, 'Recovered probe K-2: its log ends mid-sentence — \'...the rings are singing\'. +15 Lumen.');
+    addLog(state, 'Asteroid strike! Hull holds, but the impact cost 3 fuel.');
     state.probesFound = 1;
-    state.lumen += 15;
-    addLog(state, 'Recovered probe K-2: its log ends mid-sentence — "...the rings are singing". +15 Lumen.');
-    state.ship = { x: 2400, y: 1500, vx: 95, vy: -60, angle: -0.6, thrusting: true };
-    state.waypoint = { x: 2380, y: 1840 };
-    state.camera = { x: 2400, y: 1500 };
-    state.flare = { text: 'SOLAR FLARE — brace for the gust!', until: 999 };
-    return state;
-  }
-
-  if (shot === 'end') {
-    // Victory results: all 7 worlds charted, 3 stars, docked home.
+    state.probes[1].found = true;
+    state.strikes = 1;
+    state.fuel = 52;
+    state.clockLeft = 260;
+    state.elapsed = 220;
+    state.ship.x = 1880;
+    state.ship.y = 1480;
+    state.ship.vx = 150;
+    state.ship.vy = 60;
+    state.ship.angle = 0.35;
+    state.ship.thrusting = true;
+    state.ship.autopilot = { x: 3220, y: 1300 };
+    state.flare.active = true;
+    state.flare.warned = true;
+    state.shotCamera = { x: 1310, y: 1200, scale: 1 };
+  } else if (mode === 'victory') {
+    // The expedition home: all seven charted, docked, three stars,
+    // 385 Lumen banked, and the clock barely touched.
+    for (const w of state.worlds) {
+      w.charted = true;
+      state.lumen += w.lumen;
+    }
+    state.chartedCount = 7;
+    state.lumen = 385;
+    state.fuel = 44;
+    state.clockLeft = 462;
+    state.elapsed = 18;
+    state.distanceKm = 1840;
+    state.strikes = 1;
+    state.probesFound = 0;
+    state.log = [
+      'Expedition launched from Solace Station.',
+      'Chart all 7 worlds, then dock home before the clock runs out.',
+      'Docked at Solace Station. The charts are home.',
+    ];
+    state.ship.x = HOME.x;
+    state.ship.y = HOME.y + 90;
+    state.ship.vx = 0;
+    state.ship.vy = 0;
+    state.ship.angle = -0.7;
     state.phase = 'results';
     state.result = 'won';
-    state.timeLeft = 96;
-    state.fuel = 44;
-    for (const w of state.worlds) chartWorld(state, w.id, null);
-    state.probes[0].found = true;
-    state.probes[1].found = true;
-    state.probes[2].found = true;
-    state.probesFound = 3;
-    state.lumen += 45;
-    state.stats = { thrustSeconds: 121, scans: 7, collisions: 1, distance: 18400 };
-    state.ship = { x: 440, y: 1220, vx: 0, vy: 0, angle: -Math.PI / 2, thrusting: false };
-    state.camera = { x: 440, y: 1220 };
-    addLog(state, 'Docked at Solace Station. The charts are home.');
-    return state;
+    state.starRating = 3;
+    state.shotCamera = { x: -290, y: 1670, scale: 1 };
   }
-
-  // Unknown shot: just play from launch.
-  state.phase = 'play';
-  return state;
 }
