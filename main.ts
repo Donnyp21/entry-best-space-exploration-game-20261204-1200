@@ -11,7 +11,7 @@
 
 import { buildDossier } from './vendor/makefun-game.ts';
 import {
-  cpSync, existsSync, mkdirSync, rmSync, writeFileSync,
+  cpSync, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync,
 } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -20,8 +20,13 @@ const repoRoot = resolve(fileURLToPath(new URL('.', import.meta.url)));
 const outDir = resolve(process.env.MAKEFUN_OUTPUT_DIR ?? '/output');
 
 // Start from a clean output directory so a stale file can never leak
-// into a later run.
-rmSync(outDir, { recursive: true, force: true });
+// into a later run. Sweep out the entries inside it, never the
+// directory itself: the grader hands the output in as a mount point,
+// and removing a mount point fails with EBUSY.
+mkdirSync(outDir, { recursive: true });
+for (const staleEntry of readdirSync(outDir)) {
+  rmSync(join(outDir, staleEntry), { recursive: true, force: true });
+}
 mkdirSync(join(outDir, 'game'), { recursive: true });
 mkdirSync(join(outDir, 'screenshots'), { recursive: true });
 
